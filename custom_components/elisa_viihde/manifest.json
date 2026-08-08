@@ -1,7 +1,7 @@
 {
   "domain": "elisa_viihde",
   "name": "Elisa Viihde",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "codeowners": ["@valtzu"],
   "config_flow": true,
   "documentation": "https://github.com/valtzu/ha-elisa-viihde-premium",

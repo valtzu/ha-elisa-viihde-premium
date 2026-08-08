@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 
+import requests
 from PIL import Image
 
 from homeassistant.components.media_player import (
@@ -67,7 +68,7 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         self._attr_unique_id = entry.unique_id or entry.entry_id
         self._attr_source_list = list(apps)
         self._current_channel_id: str | None = None
-        self._attr_media_image_remotely_accessible = False
+        self._poster_url: str | None = None
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, self._attr_unique_id)},
             name="Elisa Viihde",
@@ -79,7 +80,6 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         self._attr_media_title = None
         self._attr_media_content_type = None
         self._attr_media_image_url = None
-        self._attr_media_image_remotely_accessible = False
         self._attr_media_channel = None
         self._attr_media_duration = None
         self._attr_media_position = None
@@ -87,6 +87,7 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         self._attr_volume_level = None
         self._attr_source = None
         self._current_channel_id = None
+        self._poster_url = None
 
     def update(self) -> None:
         """Poll the box for its current state."""
@@ -131,10 +132,14 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
 
             icon = event.get("icon")
             if icon:
-                # Elisa's own CDN, not the box - fetch directly, no need to
-                # proxy/letterbox like the tiny local channel logo.
+                # Elisa's own CDN, not the box. Home Assistant's frontend
+                # doesn't consistently honor media_image_remotely_accessible
+                # across every dashboard surface (the Areas view in
+                # particular always hits our own proxy regardless), so we
+                # fetch this server-side too rather than relying on the
+                # browser reaching it directly.
                 self._attr_media_image_url = icon
-                self._attr_media_image_remotely_accessible = True
+                self._poster_url = icon
                 return
 
         # No program info or no poster for it: fall back to the local,
@@ -145,21 +150,35 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
             self._attr_media_image_url = self._api.channel_logo_url(channel["id"])
 
     async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
-        """Serve the channel logo padded onto a properly-proportioned canvas."""
-        if not self._current_channel_id:
-            return None, None
+        """Serve program poster or channel logo, fetched server-side."""
+        if self._poster_url:
+            return await self.hass.async_add_executor_job(
+                _fetch_raw, self._poster_url
+            )
 
-        raw = await self.hass.async_add_executor_job(
-            self._api.get_channel_logo_bytes, self._current_channel_id
-        )
-        if raw is None:
-            return None, None
+        if self._current_channel_id:
+            raw = await self.hass.async_add_executor_job(
+                self._api.get_channel_logo_bytes, self._current_channel_id
+            )
+            if raw is not None:
+                return await self.hass.async_add_executor_job(_pad_logo, raw)
 
-        return await self.hass.async_add_executor_job(_pad_logo, raw)
+        return None, None
 
     def select_source(self, source: str) -> None:
         """Launch one of the configured apps (e.g. Netflix, YouTube)."""
         self._api.open_app(source)
+
+
+def _fetch_raw(url: str) -> tuple[bytes | None, str | None]:
+    """Fetch an image URL as-is (used for the CDN poster - already a decent size/ratio)."""
+    try:
+        response = requests.get(url, timeout=10)
+    except requests.exceptions.RequestException:
+        return None, None
+    if response.status_code != 200:
+        return None, None
+    return response.content, response.headers.get("Content-Type", "image/jpeg")
 
 
 def _pad_logo(raw: bytes) -> tuple[bytes, str]:
