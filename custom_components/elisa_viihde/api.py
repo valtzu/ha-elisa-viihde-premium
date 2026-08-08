@@ -25,6 +25,7 @@ URL_STATE = "/Main/State/get"
 URL_CHANNEL_LIST = "/Live/Channels/getList"
 URL_CHANNEL_CURRENT = "/Live/Channels/getCurrent"
 URL_CHANNEL_ZAP = "/Live/Channels/zap"
+URL_CHANNEL_LOGO = "/Live/Channels/getLogo"
 
 URL_APPLICATION_LIST = "/Applications/State/get"
 URL_APPLICATION_OPEN = "/Applications/Lifecycle/open"
@@ -86,6 +87,10 @@ class ElisaViihdeApi:
     def zap(self, channel_id: str) -> None:
         """Switch the live channel."""
         self._get(URL_CHANNEL_ZAP, params={"channelId": channel_id})
+
+    def channel_logo_url(self, channel_id: str) -> str:
+        """Return the URL for a channel's logo (confirmed: real PNG, 100x60)."""
+        return f"{self._url}{URL_CHANNEL_LOGO}?channelId={quote(channel_id)}"
 
     def get_current_app(self) -> dict | None:
         """Return the currently-running app, or None if on live TV."""

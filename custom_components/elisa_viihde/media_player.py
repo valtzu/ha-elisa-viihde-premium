@@ -6,6 +6,7 @@ from homeassistant.components.media_player import (
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
+    MediaType,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -61,6 +62,8 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         if self._api.get_standby():
             self._attr_state = MediaPlayerState.OFF
             self._attr_media_title = None
+            self._attr_media_content_type = None
+            self._attr_media_image_url = None
             self._attr_source = None
             return
 
@@ -69,6 +72,8 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         app = self._api.get_current_app()
         if app is not None and app.get("id") not in (None, "tv", "settings", "epg"):
             self._attr_media_title = app.get("name")
+            self._attr_media_content_type = MediaType.APP
+            self._attr_media_image_url = None
             self._attr_source = next(
                 (a for a in self._apps if a.lower() == str(app.get("name")).lower()),
                 None,
@@ -77,6 +82,10 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
 
         channel = self._api.get_current_channel()
         self._attr_media_title = channel.get("name") if channel else None
+        self._attr_media_content_type = MediaType.CHANNEL if channel else None
+        self._attr_media_image_url = (
+            self._api.channel_logo_url(channel["id"]) if channel else None
+        )
         self._attr_source = None
 
     def select_source(self, source: str) -> None:
