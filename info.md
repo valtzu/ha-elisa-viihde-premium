@@ -18,7 +18,16 @@ original project supports.
 ## What works
 
 - Live standby/on state (`Main/State/get`)
-- Current channel or app as the media title
+- Current program title, channel, duration and elapsed position, and a
+  CDN-hosted poster image, all from a single call to the undocumented but
+  functional `Live/CurrentContent/getInfo` action — this bypasses the
+  broken `EPG` service entirely, since the same info is duplicated here
+- Read-only volume level, from that same endpoint (display only — see
+  below for why there's no slider)
+- A small local channel logo as a fallback when no program poster is
+  available, letterboxed onto a properly-proportioned canvas instead of
+  served raw (the source is a fixed 100x60px, cropped badly by Home
+  Assistant's default cover-fit if used directly)
 - Launching apps via the source list (`Applications/Lifecycle/open`) — only
   Netflix and YouTube are configured by default, since the DIAL app
   registry on this box only advertises those two
@@ -26,17 +35,19 @@ original project supports.
 
 ## What doesn't work (and why)
 
-- **Volume** — no `getVolume` action exists anywhere in this firmware's
-  working services (`Main`, `Live`, `Applications`). The only volume-related
-  action found is a write-only `CurrentContent/setVolume`, with nothing to
-  read the current level back.
+- **Volume control** — shown, but not adjustable. `CurrentContent/getInfo`
+  returns a `volume` field, but nothing in this firmware was found to
+  reliably set it back (the only write action found, `CurrentContent/
+  setVolume`, was never verified to round-trip), and controlling it wasn't
+  the goal here — just displaying it.
 - **Power on** — tested and ruled out three separate ways: the
   `RemoteControl` key-press service (503), Wake-on-LAN (broadcast and direct
   unicast to the box's MAC, no response), and the DIAL app registry (only
   exposes Netflix/YouTube, no power-related entry). If you need this, the
   practical workaround is an IR blaster replaying the physical remote.
-- **EPG / program details, PVR/recordings** — same 503-for-everything
-  situation as `RemoteControl`.
+- **Channel/app switching beyond the source list, PVR/recordings** — not
+  implemented; this integration is read-only aside from launching Netflix
+  or YouTube.
 
 ## Installation
 

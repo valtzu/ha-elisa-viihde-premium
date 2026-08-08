@@ -10,7 +10,6 @@ been removed rather than left as dead, silently-failing code.
 from __future__ import annotations
 
 import logging
-import time
 from urllib.parse import quote
 
 import requests
@@ -26,6 +25,7 @@ URL_CHANNEL_LIST = "/Live/Channels/getList"
 URL_CHANNEL_CURRENT = "/Live/Channels/getCurrent"
 URL_CHANNEL_ZAP = "/Live/Channels/zap"
 URL_CHANNEL_LOGO = "/Live/Channels/getLogo"
+URL_CURRENT_CONTENT_INFO = "/Live/CurrentContent/getInfo"
 
 URL_APPLICATION_LIST = "/Applications/State/get"
 URL_APPLICATION_OPEN = "/Applications/Lifecycle/open"
@@ -103,6 +103,17 @@ class ElisaViihdeApi:
         if response.status_code != 200:
             return None
         return response.content
+
+    def get_current_content_info(self) -> dict | None:
+        """Return rich info on whatever's currently playing.
+
+        Undocumented in the SCPD action list beyond a bare action name, but
+        confirmed to return, for live TV: current volume (read-only - no
+        matching set-and-verify round trip attempted, this is display only),
+        the current program (title, description, start/end time, credits,
+        a CDN-hosted poster under 'icon'), and the tuned channel.
+        """
+        return self._get(URL_CURRENT_CONTENT_INFO)
 
     def get_current_app(self) -> dict | None:
         """Return the currently-running app, or None if on live TV."""

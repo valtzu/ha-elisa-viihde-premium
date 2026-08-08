@@ -16,15 +16,19 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util.dt import utcnow
 
 from .api import ElisaViihdeApi
 from .const import DOMAIN
 
-# No volume support: this firmware's RemoteControl service (which is where
-# volume would live) returns HTTP 503 unconditionally - it's not implemented
-# on Elisa's build, not just temporarily unavailable. No power on/off either:
-# RemoteControl, Wake-on-LAN and the DIAL app registry were all confirmed to
-# have no way of waking the box from standby over the network.
+# Deliberately read-only: no VOLUME_SET, no TURN_ON/TURN_OFF, no channel
+# up/down. Live/CurrentContent/getInfo exposes a *readable* volume level,
+# but nothing was ever tested confirming a working, verified set-and-read-
+# back round trip for it, and per-request scope here is display only - not
+# control. RemoteControl (where writable volume/keys would live) returns
+# HTTP 503 unconditionally on this firmware, and no working power-on path
+# exists either (RemoteControl, Wake-on-LAN and the DIAL app registry were
+# all tested and ruled out).
 SUPPORTED_FEATURES = (
     MediaPlayerEntityFeature.SELECT_SOURCE
 )
@@ -63,6 +67,7 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         self._attr_unique_id = entry.unique_id or entry.entry_id
         self._attr_source_list = list(apps)
         self._current_channel_id: str | None = None
+        self._attr_media_image_remotely_accessible = False
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, self._attr_unique_id)},
             name="Elisa Viihde",
@@ -70,41 +75,74 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
             model="N7950",
         )
 
+    def _reset_playback_attrs(self) -> None:
+        self._attr_media_title = None
+        self._attr_media_content_type = None
+        self._attr_media_image_url = None
+        self._attr_media_image_remotely_accessible = False
+        self._attr_media_channel = None
+        self._attr_media_duration = None
+        self._attr_media_position = None
+        self._attr_media_position_updated_at = None
+        self._attr_volume_level = None
+        self._attr_source = None
+        self._current_channel_id = None
+
     def update(self) -> None:
         """Poll the box for its current state."""
         if self._api.get_standby():
             self._attr_state = MediaPlayerState.OFF
-            self._attr_media_title = None
-            self._attr_media_content_type = None
-            self._attr_media_image_url = None
-            self._attr_source = None
-            self._current_channel_id = None
+            self._reset_playback_attrs()
             return
 
         self._attr_state = MediaPlayerState.PLAYING
+        self._reset_playback_attrs()
 
         app = self._api.get_current_app()
         if app is not None and app.get("id") not in (None, "tv", "settings", "epg"):
             self._attr_media_title = app.get("name")
             self._attr_media_content_type = MediaType.APP
-            self._attr_media_image_url = None
-            self._current_channel_id = None
             self._attr_source = next(
                 (a for a in self._apps if a.lower() == str(app.get("name")).lower()),
                 None,
             )
             return
 
-        channel = self._api.get_current_channel()
-        self._attr_media_title = channel.get("name") if channel else None
-        self._attr_media_content_type = MediaType.CHANNEL if channel else None
-        self._current_channel_id = channel["id"] if channel else None
-        # Placeholder so HA knows artwork exists and re-fetches on channel
-        # change; async_get_media_image() below is what actually serves it.
-        self._attr_media_image_url = (
-            self._api.channel_logo_url(channel["id"]) if channel else None
-        )
-        self._attr_source = None
+        info = self._api.get_current_content_info()
+        live = (info or {}).get("info") or {}
+        event = live.get("event")
+        channel = (info or {}).get("channel") or self._api.get_current_channel()
+
+        volume = live.get("volume")
+        if isinstance(volume, (int, float)):
+            self._attr_volume_level = max(0.0, min(1.0, volume / 100))
+
+        self._attr_media_channel = channel.get("name") if channel else None
+        self._attr_media_content_type = MediaType.CHANNEL
+
+        if event:
+            self._attr_media_title = event.get("name")
+            self._attr_media_duration = event.get("duration")
+            start_time = event.get("startTime")
+            timestamp = (info or {}).get("timestamp")
+            if start_time is not None and timestamp is not None:
+                self._attr_media_position = max(0, int(timestamp / 1000) - start_time)
+                self._attr_media_position_updated_at = utcnow()
+
+            icon = event.get("icon")
+            if icon:
+                # Elisa's own CDN, not the box - fetch directly, no need to
+                # proxy/letterbox like the tiny local channel logo.
+                self._attr_media_image_url = icon
+                self._attr_media_image_remotely_accessible = True
+                return
+
+        # No program info or no poster for it: fall back to the local,
+        # letterboxed channel logo via async_get_media_image() below.
+        if channel:
+            self._attr_media_title = self._attr_media_title or channel.get("name")
+            self._current_channel_id = channel.get("id")
+            self._attr_media_image_url = self._api.channel_logo_url(channel["id"])
 
     async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
         """Serve the channel logo padded onto a properly-proportioned canvas."""
