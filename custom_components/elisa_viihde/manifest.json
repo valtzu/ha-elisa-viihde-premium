@@ -1,11 +1,11 @@
 {
   "domain": "elisa_viihde",
   "name": "Elisa Viihde",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "codeowners": ["@valtzu"],
   "config_flow": true,
   "documentation": "https://github.com/valtzu/ha-elisa-viihde-premium",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/valtzu/ha-elisa-viihde-premium/issues",
-  "requirements": ["requests"]
+  "requirements": ["requests", "Pillow"]
 }

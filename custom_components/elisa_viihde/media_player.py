@@ -1,6 +1,10 @@
 """Media player entity for Elisa Viihde set-top boxes."""
 from __future__ import annotations
 
+import io
+
+from PIL import Image
+
 from homeassistant.components.media_player import (
     MediaPlayerDeviceClass,
     MediaPlayerEntity,
@@ -24,6 +28,14 @@ from .const import DOMAIN
 SUPPORTED_FEATURES = (
     MediaPlayerEntityFeature.SELECT_SOURCE
 )
+
+# The channel logo endpoint always returns a fixed 100x60 PNG (confirmed: no
+# width/height/size query param changes it). Home Assistant's media card
+# stretches media_image_url to fill a much larger, differently-proportioned
+# box with `background-size: cover`, which crops the tiny logo badly. We pad
+# it onto a canvas of this size instead of serving it raw, so the full logo
+# stays visible (still small, since the source has no more detail to give).
+LOGO_CANVAS_SIZE = (320, 180)
 
 
 async def async_setup_entry(
@@ -50,6 +62,7 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         self._apps = apps
         self._attr_unique_id = entry.unique_id or entry.entry_id
         self._attr_source_list = list(apps)
+        self._current_channel_id: str | None = None
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, self._attr_unique_id)},
             name="Elisa Viihde",
@@ -65,6 +78,7 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
             self._attr_media_content_type = None
             self._attr_media_image_url = None
             self._attr_source = None
+            self._current_channel_id = None
             return
 
         self._attr_state = MediaPlayerState.PLAYING
@@ -74,6 +88,7 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
             self._attr_media_title = app.get("name")
             self._attr_media_content_type = MediaType.APP
             self._attr_media_image_url = None
+            self._current_channel_id = None
             self._attr_source = next(
                 (a for a in self._apps if a.lower() == str(app.get("name")).lower()),
                 None,
@@ -83,11 +98,40 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         channel = self._api.get_current_channel()
         self._attr_media_title = channel.get("name") if channel else None
         self._attr_media_content_type = MediaType.CHANNEL if channel else None
+        self._current_channel_id = channel["id"] if channel else None
+        # Placeholder so HA knows artwork exists and re-fetches on channel
+        # change; async_get_media_image() below is what actually serves it.
         self._attr_media_image_url = (
             self._api.channel_logo_url(channel["id"]) if channel else None
         )
         self._attr_source = None
 
+    async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
+        """Serve the channel logo padded onto a properly-proportioned canvas."""
+        if not self._current_channel_id:
+            return None, None
+
+        raw = await self.hass.async_add_executor_job(
+            self._api.get_channel_logo_bytes, self._current_channel_id
+        )
+        if raw is None:
+            return None, None
+
+        return await self.hass.async_add_executor_job(_pad_logo, raw)
+
     def select_source(self, source: str) -> None:
         """Launch one of the configured apps (e.g. Netflix, YouTube)."""
         self._api.open_app(source)
+
+
+def _pad_logo(raw: bytes) -> tuple[bytes, str]:
+    """Center a logo on a transparent canvas so it isn't cropped by cover-fit."""
+    logo = Image.open(io.BytesIO(raw)).convert("RGBA")
+    canvas = Image.new("RGBA", LOGO_CANVAS_SIZE, (0, 0, 0, 0))
+    x = (LOGO_CANVAS_SIZE[0] - logo.width) // 2
+    y = (LOGO_CANVAS_SIZE[1] - logo.height) // 2
+    canvas.paste(logo, (x, y), logo)
+
+    buf = io.BytesIO()
+    canvas.save(buf, format="PNG")
+    return buf.getvalue(), "image/png"

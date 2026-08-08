@@ -92,6 +92,18 @@ class ElisaViihdeApi:
         """Return the URL for a channel's logo (confirmed: real PNG, 100x60)."""
         return f"{self._url}{URL_CHANNEL_LOGO}?channelId={quote(channel_id)}"
 
+    def get_channel_logo_bytes(self, channel_id: str) -> bytes | None:
+        """Fetch the raw logo PNG. Always 100x60 - no size parameter exists."""
+        try:
+            response = requests.get(
+                self.channel_logo_url(channel_id), timeout=TIMEOUT
+            )
+        except requests.exceptions.RequestException:
+            return None
+        if response.status_code != 200:
+            return None
+        return response.content
+
     def get_current_app(self) -> dict | None:
         """Return the currently-running app, or None if on live TV."""
         apps = self._get(URL_APPLICATION_LIST)
