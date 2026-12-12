@@ -31,6 +31,8 @@ original project supports.
 - Launching apps via the source list (`Applications/Lifecycle/open`) — only
   Netflix and YouTube are configured by default, since the DIAL app
   registry on this box only advertises those two
+- Channel switching: pick a channel from the source list, or step up and
+  down with the next/previous track buttons (`Live/Channels/zap`)
 - UI-based setup (Settings → Devices & Services → Add Integration), no YAML
 
 ## What doesn't work (and why)
@@ -45,9 +47,8 @@ original project supports.
   unicast to the box's MAC, no response), and the DIAL app registry (only
   exposes Netflix/YouTube, no power-related entry). If you need this, the
   practical workaround is an IR blaster replaying the physical remote.
-- **Channel/app switching beyond the source list, PVR/recordings** — not
-  implemented; this integration is read-only aside from launching Netflix
-  or YouTube.
+- **App switching beyond the source list, PVR/recordings** — not
+  implemented.
 
 ## Installation
 

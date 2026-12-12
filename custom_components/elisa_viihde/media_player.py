@@ -22,16 +22,10 @@ from homeassistant.util.dt import utcnow
 from .api import ElisaViihdeApi
 from .const import DOMAIN
 
-# Deliberately read-only: no VOLUME_SET, no TURN_ON/TURN_OFF, no channel
-# up/down. Live/CurrentContent/getInfo exposes a *readable* volume level,
-# but nothing was ever tested confirming a working, verified set-and-read-
-# back round trip for it, and per-request scope here is display only - not
-# control. RemoteControl (where writable volume/keys would live) returns
-# HTTP 503 unconditionally on this firmware, and no working power-on path
-# exists either (RemoteControl, Wake-on-LAN and the DIAL app registry were
-# all tested and ruled out).
 SUPPORTED_FEATURES = (
     MediaPlayerEntityFeature.SELECT_SOURCE
+    | MediaPlayerEntityFeature.NEXT_TRACK
+    | MediaPlayerEntityFeature.PREVIOUS_TRACK
 )
 
 # The channel logo endpoint always returns a fixed 100x60 PNG (confirmed: no
@@ -67,6 +61,7 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         self._apps = apps
         self._attr_unique_id = entry.unique_id or entry.entry_id
         self._attr_source_list = list(apps)
+        self._channel_ids: dict[str, str] = {}
         self._current_channel_id: str | None = None
         self._poster_url: str | None = None
         self._attr_device_info = DeviceInfo(
@@ -89,6 +84,13 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         self._current_channel_id = None
         self._poster_url = None
 
+    def _load_channels(self) -> None:
+        if self._channel_ids:
+            return
+        channels = sorted(self._api.get_channel_list(), key=lambda c: c["zap"])
+        self._channel_ids = {c["name"]: c["id"] for c in channels}
+        self._attr_source_list = list(dict.fromkeys([*self._apps, *self._channel_ids]))
+
     def update(self) -> None:
         """Poll the box for its current state."""
         if self._api.get_standby():
@@ -98,9 +100,14 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
 
         self._attr_state = MediaPlayerState.PLAYING
         self._reset_playback_attrs()
+        self._load_channels()
 
         app = self._api.get_current_app()
-        if app is not None and app.get("id") not in (None, "tv", "settings", "epg"):
+        if (
+            app is not None
+            and app.get("name")
+            and app.get("id") not in ("tv", "settings", "epg")
+        ):
             self._attr_media_title = app.get("name")
             self._attr_media_content_type = MediaType.APP
             self._attr_source = next(
@@ -120,6 +127,7 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
 
         self._attr_media_channel = channel.get("name") if channel else None
         self._attr_media_content_type = MediaType.CHANNEL
+        self._attr_source = self._attr_media_channel
 
         if event:
             self._attr_media_title = event.get("name")
@@ -166,8 +174,27 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         return None, None
 
     def select_source(self, source: str) -> None:
-        """Launch one of the configured apps (e.g. Netflix, YouTube)."""
-        self._api.open_app(source)
+        """Tune to a channel or launch one of the configured apps."""
+        if source in self._apps or source not in self._channel_ids:
+            self._api.open_app(source)
+        else:
+            self._api.zap(self._channel_ids[source])
+
+    def media_next_track(self) -> None:
+        """Switch to the next channel."""
+        self._zap_relative(1)
+
+    def media_previous_track(self) -> None:
+        """Switch to the previous channel."""
+        self._zap_relative(-1)
+
+    def _zap_relative(self, step: int) -> None:
+        self._load_channels()
+        current = self._api.get_current_channel()
+        ids = list(self._channel_ids.values())
+        if current is None or current.get("id") not in ids:
+            return
+        self._api.zap(ids[(ids.index(current["id"]) + step) % len(ids)])
 
 
 def _fetch_raw(url: str) -> tuple[bytes | None, str | None]:
