@@ -65,7 +65,8 @@ Via HACS (custom repository):
 Everything is set up through the config flow — no YAML required. The
 launchable app list can be changed later via the integration's
 **Configure** option (comma-separated app names, defaults to
-`Netflix, YouTube`).
+`Netflix, YouTube`). If the box's IP address changes, use the integration's
+**Reconfigure** option.
 
 ---
 

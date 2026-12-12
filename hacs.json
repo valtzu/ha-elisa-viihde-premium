@@ -1,6 +1,6 @@
 {
   "name": "Elisa Viihde",
-  "homeassistant": "2024.4",
+  "homeassistant": "2024.11",
   "iot_class": "Local Polling",
   "domains": ["media_player"],
   "country": "FI"

@@ -7,13 +7,22 @@
           "port": "Port",
           "apps": "Launchable apps (comma-separated)"
         }
+      },
+      "reconfigure": {
+        "title": "Elisa Viihde",
+        "data": {
+          "host": "Host (IP address)",
+          "port": "Port"
+        }
       }
     },
     "error": {
       "cannot_connect": "Could not connect to the box at that address."
     },
     "abort": {
-      "already_configured": "This device is already configured."
+      "already_configured": "This device is already configured.",
+      "reconfigure_successful": "Connection settings updated.",
+      "wrong_device": "This address belongs to a different box."
     }
   },
   "options": {
