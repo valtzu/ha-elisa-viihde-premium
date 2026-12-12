@@ -33,6 +33,7 @@ original project supports.
   registry on this box only advertises those two
 - Channel switching: pick a channel from the source list, or step up and
   down with the next/previous track buttons (`Live/Channels/zap`)
+- Media browser listing all channels with numbers and logos
 - UI-based setup (Settings → Devices & Services → Add Integration), no YAML
 
 ## What doesn't work (and why)

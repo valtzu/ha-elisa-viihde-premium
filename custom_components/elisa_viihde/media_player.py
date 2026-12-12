@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import io
+from typing import Any
 
 import requests
 from PIL import Image
 
 from homeassistant.components.media_player import (
+    BrowseMedia,
+    MediaClass,
     MediaPlayerDeviceClass,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
@@ -26,6 +29,8 @@ SUPPORTED_FEATURES = (
     MediaPlayerEntityFeature.SELECT_SOURCE
     | MediaPlayerEntityFeature.NEXT_TRACK
     | MediaPlayerEntityFeature.PREVIOUS_TRACK
+    | MediaPlayerEntityFeature.BROWSE_MEDIA
+    | MediaPlayerEntityFeature.PLAY_MEDIA
 )
 
 # The channel logo endpoint always returns a fixed 100x60 PNG (confirmed: no
@@ -62,6 +67,7 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
         self._attr_unique_id = entry.unique_id or entry.entry_id
         self._attr_source_list = list(apps)
         self._channel_ids: dict[str, str] = {}
+        self._channel_titles: dict[str, str] = {}
         self._current_channel_id: str | None = None
         self._poster_url: str | None = None
         self._attr_device_info = DeviceInfo(
@@ -89,6 +95,10 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
             return
         channels = sorted(self._api.get_channel_list(), key=lambda c: c["zap"])
         self._channel_ids = {c["name"]: c["id"] for c in channels}
+        for channel in channels:
+            self._channel_titles.setdefault(
+                channel["id"], f'{channel["zap"]} {channel["name"]}'
+            )
         self._attr_source_list = list(dict.fromkeys([*self._apps, *self._channel_ids]))
 
     def update(self) -> None:
@@ -165,13 +175,19 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
             )
 
         if self._current_channel_id:
-            raw = await self.hass.async_add_executor_job(
-                self._api.get_channel_logo_bytes, self._current_channel_id
-            )
-            if raw is not None:
-                return await self.hass.async_add_executor_job(_pad_logo, raw)
+            return await self._async_get_channel_logo(self._current_channel_id)
 
         return None, None
+
+    async def _async_get_channel_logo(
+        self, channel_id: str
+    ) -> tuple[bytes | None, str | None]:
+        raw = await self.hass.async_add_executor_job(
+            self._api.get_channel_logo_bytes, channel_id
+        )
+        if raw is None:
+            return None, None
+        return await self.hass.async_add_executor_job(_pad_logo, raw)
 
     def select_source(self, source: str) -> None:
         """Tune to a channel or launch one of the configured apps."""
@@ -179,6 +195,51 @@ class ElisaViihdeMediaPlayer(MediaPlayerEntity):
             self._api.open_app(source)
         else:
             self._api.zap(self._channel_ids[source])
+
+    async def async_browse_media(
+        self,
+        media_content_type: str | None = None,
+        media_content_id: str | None = None,
+    ) -> BrowseMedia:
+        """List the channels with their logos."""
+        await self.hass.async_add_executor_job(self._load_channels)
+        return BrowseMedia(
+            title="Channels",
+            media_class=MediaClass.DIRECTORY,
+            media_content_type=MediaType.CHANNELS,
+            media_content_id="channels",
+            can_play=False,
+            can_expand=True,
+            children_media_class=MediaClass.CHANNEL,
+            children=[
+                BrowseMedia(
+                    title=title,
+                    media_class=MediaClass.CHANNEL,
+                    media_content_type=MediaType.CHANNEL,
+                    media_content_id=channel_id,
+                    can_play=True,
+                    can_expand=False,
+                    thumbnail=self.get_browse_image_url(
+                        MediaType.CHANNEL, channel_id
+                    ),
+                )
+                for channel_id, title in self._channel_titles.items()
+            ],
+        )
+
+    async def async_get_browse_image(
+        self,
+        media_content_type: str,
+        media_content_id: str,
+        media_image_id: str | None = None,
+    ) -> tuple[bytes | None, str | None]:
+        """Serve a channel logo for the media browser."""
+        return await self._async_get_channel_logo(media_content_id)
+
+    def play_media(self, media_type: str, media_id: str, **kwargs: Any) -> None:
+        """Tune to a channel picked in the media browser."""
+        if media_type == MediaType.CHANNEL:
+            self._api.zap(media_id)
 
     def media_next_track(self) -> None:
         """Switch to the next channel."""
